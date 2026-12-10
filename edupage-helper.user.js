@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         TSI AUCA EduPage Helper — потери баллов, взвешенный GPA, Diff-трекер и расчёт цели
 // @namespace    https://tsiauca.edupage.org/
-// @version      3.2.2
+// @version      3.2.3
 // @updateURL    https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
 // @downloadURL  https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
-// @description  Автоматически раскрывает скрытые оценки, строго фильтрует только основные предметы, ограничивает максимум 100 баллами, отслеживает новые оценки (Diff) и считает баллы до целевой буквы.
+// @description  Автоматически раскрывает скрытые оценки, строго фильтрует только корневые предметы (с кнопкой +/−), ограничивает максимум 100 баллами, отслеживает новые оценки (Diff) и считает баллы до целевой буквы.
 // @match        https://tsiauca.edupage.org/*
 // @run-at       document-idle
 // @grant        GM_addStyle
@@ -22,7 +22,7 @@
     defaultCredits: 3,
     storageKey: 'ep_auca_credits_map_v2',
     simGradesKey: 'ep_auca_sim_grades_v1',
-    snapshotKey: 'ep_auca_grades_snapshot_v3',
+    snapshotKey: 'ep_auca_grades_snapshot_v4',
     hideGradesKey: 'ep_auca_hide_middle_grades_v1',
     sortByLostKey: 'ep_auca_sort_by_lost_v1',
     autoExpandHiddenGrades: true,
@@ -312,7 +312,6 @@
       const table = tables[t];
       if (table.closest('[data-ep-ui="1"]')) continue;
       if (table.parentElement && table.parentElement.closest('table')) continue;
-      // Главная таблица сводки всегда содержит заголовок Subject / Предмет и Notices / Заметки
       const headerText = (table.querySelector('tr') ? table.querySelector('tr').textContent : '').toLowerCase();
       if (/subject|предмет/.test(headerText)) {
         return table;
@@ -430,19 +429,25 @@
     };
   }
 
-  // Проверка, является ли строка настоящим предметом, а не внутренним модулем / подкатегорией
-  function isSubModuleRow(title, titleLines) {
+  // Строгая проверка, является ли строка корневым предметом EduPage
+  function isRootSubjectRow(firstTd, title) {
     const clean = String(title || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return true;
-    // Отсекаем строки вида "Модуль 1", "Модуль I", "Module 2", "Рубежный контроль", "Итог", "Семестр"
-    if (/^(модуль|module|рубеж|итог|семестр|semester|текущ|экзамен|exam|зачёт|зачет)\b/i.test(clean)) {
-      return true;
+    if (!clean) return false;
+
+    // 1. Жёстко отсекаем любые модули, рубежные контроли, экзамены и подстроки
+    if (/(?:^|[\s(])(модул[ьяеи]|module|рубеж|итог|семестр|semester|текущ|экзамен|exam|зач[её]т)/i.test(clean)) {
+      return false;
     }
-    // У настоящих предметов в первой ячейке под названием всегда указан преподаватель (минимум 2 строки текста)
-    if (titleLines.length < 2) {
-      return true;
-    }
-    return false;
+
+    // 2. У корневых предметов в первой ячейке EduPage всегда есть элемент раскрытия дерева (+ / −)
+    // Проверяем как текстовый маркер "+ " в начале ячейки, так и DOM-элемент кнопки/иконки раскрытия
+    const fullTdText = (firstTd.textContent || '').replace(/\s+/g, ' ').trim();
+    const hasPlusMinusChar = /^[+\-−]\s*\S/.test(fullTdText);
+    const hasExpandControl = Boolean(
+      firstTd.querySelector('[class*="plus"], [class*="minus"], [class*="expand"], [class*="tree"], [onclick], a, button')
+    );
+
+    return hasPlusMinusChar || hasExpandControl;
   }
 
   function parseSubjectRows() {
@@ -453,7 +458,6 @@
     const table = getMainGradesTable();
     if (!table) return subjects;
 
-    // Берём только прямые строки главной таблицы (не вложенные подтаблицы)
     const trs = table.querySelectorAll(':scope > tbody > tr, :scope > tr');
     for (let r = 0; r < trs.length; r++) {
       const tr = trs[r];
@@ -473,14 +477,12 @@
         })
         .filter(Boolean);
 
-      // Убираем ведущий знак "+" или "-" если он попал в текст первой строки
       let title = (titleLines[0] || '').replace(/^[+\-−]\s*/, '').trim();
       if (titleLines[0] === '+' || titleLines[0] === '-' || titleLines[0] === '−') {
         title = (titleLines[1] || '').trim();
-        titleLines.shift();
       }
 
-      if (isSubModuleRow(title, titleLines)) continue;
+      if (!isRootSubjectRow(tds[0], title)) continue;
       if (seenTitles.has(title)) continue;
 
       let rawEarned = 0;
