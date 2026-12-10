@@ -1,5 +1,5 @@
-// @updateURL    https://raw.githubusercontent.com/твой-ник/tsi-auca-helper/main/edupage-helper.user.js
-// @downloadURL  https://github.com/rdt13583-byte/tsi-auca-helper/new/main
+// @updateURL    https://github.com/rdt13583-byte/tsi-auca-helper/blob/main/helper.user.js
+// @downloadURL  https://github.com/rdt13583-byte/tsi-auca-helper/blob/main/helper.user.js
 // ==UserScript==
 // @name         TSI AUCA EduPage Helper — потери баллов, взвешенный GPA, Diff-трекер и расчёт цели
 // @namespace    https://tsiauca.edupage.org/
