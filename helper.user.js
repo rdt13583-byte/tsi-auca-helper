@@ -1,9 +1,9 @@
-// @updateURL    https://github.com/rdt13583-byte/tsi-auca-helper/blob/main/helper.user.js
-// @downloadURL  https://github.com/rdt13583-byte/tsi-auca-helper/blob/main/helper.user.js
 // ==UserScript==
 // @name         TSI AUCA EduPage Helper — потери баллов, взвешенный GPA, Diff-трекер и расчёт цели
 // @namespace    https://tsiauca.edupage.org/
 // @version      3.2.0
+// @updateURL    https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
+// @downloadURL  https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
 // @description  Автоматически раскрывает скрытые оценки, ограничивает максимум 100 баллами, отслеживает новые оценки с последнего визита (Diff) и считает, сколько баллов нужно набрать из остатка для целевой буквы.
 // @match        https://tsiauca.edupage.org/*
 // @run-at       document-idle
