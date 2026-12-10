@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         TSI AUCA EduPage Helper — потери баллов, взвешенный GPA, Diff-трекер и расчёт цели
 // @namespace    https://tsiauca.edupage.org/
-// @version      3.2.1
+// @version      3.2.2
 // @updateURL    https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
 // @downloadURL  https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
-// @description  Автоматически раскрывает скрытые оценки, игнорирует подстроки модулей, ограничивает максимум 100 баллами, отслеживает новые оценки (Diff) и считает баллы до целевой буквы.
+// @description  Автоматически раскрывает скрытые оценки, строго фильтрует только основные предметы, ограничивает максимум 100 баллами, отслеживает новые оценки (Diff) и считает баллы до целевой буквы.
 // @match        https://tsiauca.edupage.org/*
 // @run-at       document-idle
 // @grant        GM_addStyle
@@ -22,7 +22,7 @@
     defaultCredits: 3,
     storageKey: 'ep_auca_credits_map_v2',
     simGradesKey: 'ep_auca_sim_grades_v1',
-    snapshotKey: 'ep_auca_grades_snapshot_v2',
+    snapshotKey: 'ep_auca_grades_snapshot_v3',
     hideGradesKey: 'ep_auca_hide_middle_grades_v1',
     sortByLostKey: 'ep_auca_sort_by_lost_v1',
     autoExpandHiddenGrades: true,
@@ -306,22 +306,42 @@
     return out;
   }
 
-  function findHiddenGradeToggles() {
-    const toggles = [];
+  function getMainGradesTable() {
     const tables = document.querySelectorAll('table');
-    const SHOW_RE = /(?:^|[<\s\u2039\u00ab])(показ|show|zobraz|více|viac)/i;
-    const HIDE_RE = /(скр|hide|skry)/i;
-
     for (let t = 0; t < tables.length; t++) {
       const table = tables[t];
       if (table.closest('[data-ep-ui="1"]')) continue;
       if (table.parentElement && table.parentElement.closest('table')) continue;
+      // Главная таблица сводки всегда содержит заголовок Subject / Предмет и Notices / Заметки
+      const headerText = (table.querySelector('tr') ? table.querySelector('tr').textContent : '').toLowerCase();
+      if (/subject|предмет/.test(headerText)) {
+        return table;
+      }
+    }
+    for (let t = 0; t < tables.length; t++) {
+      const table = tables[t];
+      if (table.closest('[data-ep-ui="1"]')) continue;
+      if (table.parentElement && table.parentElement.closest('table')) continue;
+      return table;
+    }
+    return null;
+  }
 
-      const cells = table.querySelectorAll('td, th');
+  function findHiddenGradeToggles() {
+    const toggles = [];
+    const table = getMainGradesTable();
+    if (!table) return toggles;
+
+    const SHOW_RE = /(?:^|[<\s\u2039\u00ab])(показ|show|zobraz|více|viac)/i;
+    const HIDE_RE = /(скр|hide|skry)/i;
+
+    const trs = table.querySelectorAll(':scope > tbody > tr, :scope > tr');
+    for (let r = 0; r < trs.length; r++) {
+      const tr = trs[r];
+      if (tr.closest('[data-ep-ui="1"]')) continue;
+      const cells = tr.querySelectorAll(':scope > td');
       for (let c = 0; c < cells.length; c++) {
         const cell = cells[c];
-        if (cell.closest('[data-ep-ui="1"]')) continue;
-
         const candidates = [cell].concat(Array.from(cell.querySelectorAll('a, button, span, div')));
         for (let k = 0; k < candidates.length; k++) {
           const el = candidates[k];
@@ -414,12 +434,11 @@
   function isSubModuleRow(title, titleLines) {
     const clean = String(title || '').replace(/\s+/g, ' ').trim();
     if (!clean) return true;
-    // Отсекаем строки вида "Модуль 1", "Модуль I", "Module 2", "Рубежный контроль", "Итог", "Семестр" и т.п.
+    // Отсекаем строки вида "Модуль 1", "Модуль I", "Module 2", "Рубежный контроль", "Итог", "Семестр"
     if (/^(модуль|module|рубеж|итог|семестр|semester|текущ|экзамен|exam|зачёт|зачет)\b/i.test(clean)) {
       return true;
     }
-    // У всех настоящих предметов в первой ячейке под названием указан преподаватель (минимум 2 строки текста)
-    // А если в таблице всего 2 столбца (Название | Оценки) у вложенных подтаблиц, второй строки с именем преподавателя нет
+    // У настоящих предметов в первой ячейке под названием всегда указан преподаватель (минимум 2 строки текста)
     if (titleLines.length < 2) {
       return true;
     }
@@ -431,100 +450,102 @@
     const seenTitles = new Set();
     const savedCredits = loadCreditsMap();
     const savedSimGrades = loadSimGradesMap();
-    const tables = document.querySelectorAll('table');
+    const table = getMainGradesTable();
+    if (!table) return subjects;
 
-    for (let t = 0; t < tables.length; t++) {
-      const table = tables[t];
-      if (table.closest('[data-ep-ui="1"]')) continue;
-      if (table.parentElement && table.parentElement.closest('table')) continue;
+    // Берём только прямые строки главной таблицы (не вложенные подтаблицы)
+    const trs = table.querySelectorAll(':scope > tbody > tr, :scope > tr');
+    for (let r = 0; r < trs.length; r++) {
+      const tr = trs[r];
+      if (tr.closest('[data-ep-ui="1"]')) continue;
+      if (tr.querySelector('th') && !tr.querySelector('td')) continue;
 
-      const trs = table.querySelectorAll('tr');
-      for (let r = 0; r < trs.length; r++) {
-        const tr = trs[r];
-        if (tr.closest('[data-ep-ui="1"]')) continue;
-        if (tr.closest('table') !== table) continue;
-        if (tr.querySelector('th') && !tr.querySelector('td')) continue;
+      const tds = tr.querySelectorAll(':scope > td');
+      if (tds.length < 2) continue;
 
-        const tds = tr.querySelectorAll(':scope > td');
-        if (tds.length < 2) continue;
+      const rawFirst = extractCleanNodeText(tds[0]).trim();
+      if (!rawFirst || /макс\.\s*число\s*баллов|max\.\s*points/i.test(rawFirst)) continue;
 
-        const rawFirst = extractCleanNodeText(tds[0]).trim();
-        if (!rawFirst || /макс\.\s*число\s*баллов|max\.\s*points/i.test(rawFirst)) continue;
+      const titleLines = rawFirst
+        .split('\n')
+        .map(function (s) {
+          return s.replace(/\s+/g, ' ').trim();
+        })
+        .filter(Boolean);
 
-        const titleLines = rawFirst
-          .split('\n')
-          .map(function (s) {
-            return s.replace(/\s+/g, ' ').trim();
-          })
-          .filter(Boolean);
-        const title = titleLines[0] || '';
-        if (isSubModuleRow(title, titleLines)) continue;
-        if (seenTitles.has(title)) continue;
+      // Убираем ведущий знак "+" или "-" если он попал в текст первой строки
+      let title = (titleLines[0] || '').replace(/^[+\-−]\s*/, '').trim();
+      if (titleLines[0] === '+' || titleLines[0] === '-' || titleLines[0] === '−') {
+        title = (titleLines[1] || '').trim();
+        titleLines.shift();
+      }
 
-        let rawEarned = 0;
-        let rawMax = 0;
-        let count = 0;
-        let hasHidden = false;
+      if (isSubModuleRow(title, titleLines)) continue;
+      if (seenTitles.has(title)) continue;
 
-        for (let c = 1; c < tds.length; c++) {
-          const tdText = extractCleanNodeText(tds[c]);
-          if (/показ|show/i.test(tdText)) {
-            hasHidden = true;
-          }
-          const score = parseCellScore(tdText);
-          if (score) {
-            rawEarned += score.earned;
-            rawMax += score.max;
-            count++;
-          }
+      let rawEarned = 0;
+      let rawMax = 0;
+      let count = 0;
+      let hasHidden = false;
+
+      for (let c = 1; c < tds.length; c++) {
+        const tdText = extractCleanNodeText(tds[c]);
+        if (/показ|show/i.test(tdText)) {
+          hasHidden = true;
         }
-
-        if (count > 0 && rawMax > 0) {
-          seenTitles.add(title);
-
-          const isCappedAt100 = rawMax > CONFIG.semesterMaxPoints;
-          const effectiveMax = isCappedAt100 ? CONFIG.semesterMaxPoints : rawMax;
-          const effectiveEarned = Math.min(CONFIG.semesterMaxPoints, rawEarned);
-
-          const lost = Math.max(0, effectiveMax - effectiveEarned);
-          const remainingTo100 = Math.max(0, CONFIG.semesterMaxPoints - effectiveMax);
-          const currentPct = (effectiveEarned / effectiveMax) * 100;
-          const maxPossibleFinal = Math.max(0, CONFIG.semesterMaxPoints - lost);
-
-          const currentGrade = getGradeInfo(currentPct);
-          const ceilingGrade = getGradeInfo(maxPossibleFinal);
-          const credits = getSubjectCredits(title, savedCredits);
-
-          const simLetter = savedSimGrades[title] || '';
-          const simGrade = getGradeByLetter(simLetter);
-          const effectiveGrade = simGrade || currentGrade;
-
-          subjects.push({
-            title: title,
-            earned: effectiveEarned,
-            max: effectiveMax,
-            rawEarned: rawEarned,
-            rawMax: rawMax,
-            isCappedAt100: isCappedAt100,
-            lost: lost,
-            remainingTo100: remainingTo100,
-            currentPct: currentPct,
-            maxPossibleFinal: maxPossibleFinal,
-            currentGrade: currentGrade,
-            ceilingGrade: ceilingGrade,
-            simLetter: simGrade ? simGrade.letter : '',
-            simGrade: simGrade,
-            effectiveGrade: effectiveGrade,
-            credits: credits,
-            hasHidden: hasHidden,
-            diffEarned: 0,
-            diffMax: 0,
-            isNewSubject: false,
-            tr: tr,
-            tds: tds,
-            notesTd: tds[tds.length - 1],
-          });
+        const score = parseCellScore(tdText);
+        if (score) {
+          rawEarned += score.earned;
+          rawMax += score.max;
+          count++;
         }
+      }
+
+      if (count > 0 && rawMax > 0) {
+        seenTitles.add(title);
+
+        const isCappedAt100 = rawMax > CONFIG.semesterMaxPoints;
+        const effectiveMax = isCappedAt100 ? CONFIG.semesterMaxPoints : rawMax;
+        const effectiveEarned = Math.min(CONFIG.semesterMaxPoints, rawEarned);
+
+        const lost = Math.max(0, effectiveMax - effectiveEarned);
+        const remainingTo100 = Math.max(0, CONFIG.semesterMaxPoints - effectiveMax);
+        const currentPct = (effectiveEarned / effectiveMax) * 100;
+        const maxPossibleFinal = Math.max(0, CONFIG.semesterMaxPoints - lost);
+
+        const currentGrade = getGradeInfo(currentPct);
+        const ceilingGrade = getGradeInfo(maxPossibleFinal);
+        const credits = getSubjectCredits(title, savedCredits);
+
+        const simLetter = savedSimGrades[title] || '';
+        const simGrade = getGradeByLetter(simLetter);
+        const effectiveGrade = simGrade || currentGrade;
+
+        subjects.push({
+          title: title,
+          earned: effectiveEarned,
+          max: effectiveMax,
+          rawEarned: rawEarned,
+          rawMax: rawMax,
+          isCappedAt100: isCappedAt100,
+          lost: lost,
+          remainingTo100: remainingTo100,
+          currentPct: currentPct,
+          maxPossibleFinal: maxPossibleFinal,
+          currentGrade: currentGrade,
+          ceilingGrade: ceilingGrade,
+          simLetter: simGrade ? simGrade.letter : '',
+          simGrade: simGrade,
+          effectiveGrade: effectiveGrade,
+          credits: credits,
+          hasHidden: hasHidden,
+          diffEarned: 0,
+          diffMax: 0,
+          isNewSubject: false,
+          tr: tr,
+          tds: tds,
+          notesTd: tds[tds.length - 1],
+        });
       }
     }
 
@@ -554,12 +575,8 @@
   }
 
   function applyMiddleGradesVisibility(subjects) {
-    const tables = document.querySelectorAll('table');
-    for (let t = 0; t < tables.length; t++) {
-      const table = tables[t];
-      if (table.closest('[data-ep-ui="1"]')) continue;
-      if (table.parentElement && table.parentElement.closest('table')) continue;
-
+    const table = getMainGradesTable();
+    if (table) {
       if (hideMiddleGrades) {
         table.classList.add('ep-hide-middle-grades');
       } else {
