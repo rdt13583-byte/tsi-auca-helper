@@ -16,19 +16,26 @@
 
   if (window.top !== window.self) return;
 
-  const CONFIG = {
-    semesterMaxPoints: 100,
-    criticalLossThreshold: 40,
-    defaultCredits: 3,
-    storageKey: 'ep_auca_credits_map_v2',
-    simGradesKey: 'ep_auca_sim_grades_v1',
-    snapshotKey: 'ep_auca_grades_snapshot_v4',
-    hideGradesKey: 'ep_auca_hide_middle_grades_v1',
-    sortByLostKey: 'ep_auca_sort_by_lost_v1',
-    autoExpandHiddenGrades: true,
-    debug: false,
-    debounceMs: 250,
-  };
+// Правила определения кредитов по умолчанию (порядок важен: более точные совпадения выше)
+  const PRESET_CREDITS = [
+    { re: /иностранный\s+язык/i, credits: 6 },
+    { re: /математика/i, credits: 6 },
+    { re: /информатика/i, credits: 3 },
+    { re: /физика/i, credits: 3 },
+    { re: /всемирная\s+история\s+искусств/i, credits: 1.5 },
+    { re: /(всемирная|всеобщая)\s+история/i, credits: 1.5 },
+    { re: /(кыргыз\s+тили|кыргызский\s+язык)/i, credits: 1.5 },
+    { re: /география/i, credits: 1.5 },
+    { re: /основы\s+креативного\s+и\s+критического\s+мышления/i, credits: 1.5 },
+    { re: /русский\s+язык/i, credits: 1.5 },
+    { re: /химия/i, credits: 1.5 },
+    { re: /история\s+кыргызстана/i, credits: 1 },
+    { re: /(кыргыз\s+адабияты|кыргызская\s+литература)/i, credits: 1 },
+    { re: /русская\s+литература/i, credits: 1 },
+    { re: /биология/i, credits: 1 },
+    { re: /граждановедение/i, credits: 1 },
+    { re: /(нвп|начальная\s+военная\s+подготовка)/i, credits: 0.5 },
+  ];
 
   // Правила определения кредитов по умолчанию (порядок важен: более точные совпадения выше)
   const PRESET_CREDITS = [
