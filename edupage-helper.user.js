@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         TSI AUCA EduPage Helper — потери баллов, взвешенный GPA, Diff-трекер и расчёт цели
 // @namespace    https://tsiauca.edupage.org/
-// @version      3.2.0
+// @version      3.2.1
 // @updateURL    https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
 // @downloadURL  https://raw.githubusercontent.com/rdt13583-byte/tsi-auca-helper/main/edupage-helper.user.js
-// @description  Автоматически раскрывает скрытые оценки, ограничивает максимум 100 баллами, отслеживает новые оценки с последнего визита (Diff) и считает, сколько баллов нужно набрать из остатка для целевой буквы.
+// @description  Автоматически раскрывает скрытые оценки, игнорирует подстроки модулей, ограничивает максимум 100 баллами, отслеживает новые оценки (Diff) и считает баллы до целевой буквы.
 // @match        https://tsiauca.edupage.org/*
 // @run-at       document-idle
 // @grant        GM_addStyle
@@ -22,7 +22,7 @@
     defaultCredits: 3,
     storageKey: 'ep_auca_credits_map_v2',
     simGradesKey: 'ep_auca_sim_grades_v1',
-    snapshotKey: 'ep_auca_grades_snapshot_v1',
+    snapshotKey: 'ep_auca_grades_snapshot_v2',
     hideGradesKey: 'ep_auca_hide_middle_grades_v1',
     sortByLostKey: 'ep_auca_sort_by_lost_v1',
     autoExpandHiddenGrades: true,
@@ -410,8 +410,25 @@
     };
   }
 
+  // Проверка, является ли строка настоящим предметом, а не внутренним модулем / подкатегорией
+  function isSubModuleRow(title, titleLines) {
+    const clean = String(title || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return true;
+    // Отсекаем строки вида "Модуль 1", "Модуль I", "Module 2", "Рубежный контроль", "Итог", "Семестр" и т.п.
+    if (/^(модуль|module|рубеж|итог|семестр|semester|текущ|экзамен|exam|зачёт|зачет)\b/i.test(clean)) {
+      return true;
+    }
+    // У всех настоящих предметов в первой ячейке под названием указан преподаватель (минимум 2 строки текста)
+    // А если в таблице всего 2 столбца (Название | Оценки) у вложенных подтаблиц, второй строки с именем преподавателя нет
+    if (titleLines.length < 2) {
+      return true;
+    }
+    return false;
+  }
+
   function parseSubjectRows() {
     const subjects = [];
+    const seenTitles = new Set();
     const savedCredits = loadCreditsMap();
     const savedSimGrades = loadSimGradesMap();
     const tables = document.querySelectorAll('table');
@@ -441,7 +458,8 @@
           })
           .filter(Boolean);
         const title = titleLines[0] || '';
-        if (!title) continue;
+        if (isSubModuleRow(title, titleLines)) continue;
+        if (seenTitles.has(title)) continue;
 
         let rawEarned = 0;
         let rawMax = 0;
@@ -462,6 +480,8 @@
         }
 
         if (count > 0 && rawMax > 0) {
+          seenTitles.add(title);
+
           const isCappedAt100 = rawMax > CONFIG.semesterMaxPoints;
           const effectiveMax = isCappedAt100 ? CONFIG.semesterMaxPoints : rawMax;
           const effectiveEarned = Math.min(CONFIG.semesterMaxPoints, rawEarned);
